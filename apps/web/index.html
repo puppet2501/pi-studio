@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+		<title>Pi Studio — Visual Coding Agent Workbench</title>
+		<script>
+			(() => {
+				try {
+					const mode = localStorage.getItem("pi-studio-theme") || "system";
+					const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+					const isDark = mode === "dark" || (mode === "system" && prefersDark);
+					document.documentElement.classList.toggle("dark", isDark);
+					document.documentElement.style.colorScheme = isDark ? "dark" : "light";
+				} catch {}
+			})();
+		</script>
+	</head>
+	<body class="bg-zinc-50 text-zinc-900 antialiased selection:bg-indigo-500/20 dark:bg-zinc-950 dark:text-zinc-100 dark:selection:bg-indigo-500/30">
+		<div id="root"></div>
+		<script type="module" src="/src/main.tsx"></script>
+	</body>
+</html>
