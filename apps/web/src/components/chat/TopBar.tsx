@@ -9,6 +9,8 @@ import {
 	PanelLeft,
 	PanelRight,
 	Plus,
+	ShieldAlert,
+	ShieldCheck,
 	Sparkles,
 	Sun,
 	Wifi,
@@ -47,6 +49,8 @@ export function TopBar() {
 	const thinkingLevel = useStudioStore((s) => s.thinkingLevel);
 	const availableThinkingLevels = useStudioStore((s) => s.availableThinkingLevels);
 	const isStreaming = useStudioStore((s) => s.isStreaming);
+	const strictWriteProtection = useStudioStore((s) => s.strictWriteProtection);
+	const pendingApprovalsCount = useStudioStore((s) => s.pendingApprovals.length);
 	const leftSidebarOpen = useStudioStore((s) => s.leftSidebarOpen);
 	const rightDrawerOpen = useStudioStore((s) => s.rightDrawerOpen);
 	const toggleLeftSidebar = useStudioStore((s) => s.toggleLeftSidebar);
@@ -247,6 +251,42 @@ export function TopBar() {
 						);
 					})}
 				</div>
+
+				{/* Strict Permission Gate Toggle */}
+				<button
+					type="button"
+					disabled={connectionState !== "connected"}
+					onClick={() =>
+						void sendCommand({
+							type: "set_strict_write_protection",
+							enabled: !strictWriteProtection,
+						})
+					}
+					title={
+						strictWriteProtection
+							? "严格拦截模式已开启：所有 bash/powershell 命令及文件修改均需人工审批"
+							: "标准拦截模式：自动放行只读命令，拦截高危 bash 命令与全部 edit/write 文件修改"
+					}
+					className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition disabled:opacity-50 ${
+						strictWriteProtection
+							? "border-amber-500/45 bg-amber-500/15 text-amber-800 dark:text-amber-200"
+							: "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700/80 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
+					}`}
+				>
+					{strictWriteProtection ? (
+						<ShieldAlert className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+					) : (
+						<ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+					)}
+					<span className="hidden xl:inline">
+						{strictWriteProtection ? "严格拦截" : "标准审批"}
+					</span>
+					{pendingApprovalsCount > 0 && (
+						<span className="rounded-full bg-amber-500 px-1.5 py-0.2 text-[10px] font-bold text-zinc-950">
+							{pendingApprovalsCount}
+						</span>
+					)}
+				</button>
 
 				{/* New Session Button */}
 				<button

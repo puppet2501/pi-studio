@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { ApprovalModal } from "./components/approval/ApprovalModal.tsx";
 import { ChatViewport } from "./components/chat/ChatViewport.tsx";
 import { Composer } from "./components/chat/Composer.tsx";
 import { TopBar } from "./components/chat/TopBar.tsx";
@@ -37,6 +38,8 @@ export function App() {
 
 				{rightDrawerOpen && <QuickStatsPanel />}
 			</div>
+
+			<ApprovalModal />
 		</div>
 	);
 }

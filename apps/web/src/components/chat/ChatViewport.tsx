@@ -5,6 +5,7 @@ import {
 	FolderTree,
 	GitBranch,
 	Layers,
+	ShieldAlert,
 	Sparkles,
 	Terminal,
 	User,
@@ -27,14 +28,14 @@ const STARTER_PROMPTS = [
 		prompt: "读取当前目录下的 package.json 与 pnpm-workspace.yaml，总结项目的子包划分。",
 	},
 	{
-		icon: FolderTree,
-		title: "扫描目录结构",
-		prompt: "查看当前工作区目录结构，并说明前后端模块各自的职责。",
+		icon: ShieldAlert,
+		title: "测试 Diff 审批网关",
+		prompt: "修改或创建文件 .tmp-studio-demo.md，写入一段项目里程碑说明以测试 Unified Diff 审批与打回重做。",
 	},
 	{
-		icon: Sparkles,
-		title: "测试流式与刷新恢复",
-		prompt: "详细解释 Append-only JSONL 会话有向树相比关系型数据库表存储的优势，并给出 TypeScript 数据结构示例。",
+		icon: FolderTree,
+		title: "扫描目录与分叉",
+		prompt: "查看当前工作区目录结构，并说明前后端模块各自的职责。",
 	},
 ];
 

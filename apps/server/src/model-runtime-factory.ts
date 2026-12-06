@@ -39,10 +39,30 @@ function buildDynamicDemoStep(faux: FauxProviderHandle) {
 				rawOutput.length > 500 ? `${rawOutput.slice(0, 500)}\n... (共 ${rawOutput.length} 字符)` : rawOutput;
 
 			if (lastMsg.isError) {
+				const rejectionMatch = /User rejected:\s*(.+)/i.exec(rawOutput);
+				if (
+					rejectionMatch &&
+					(lastMsg.toolName === "write" || lastMsg.toolName === "edit")
+				) {
+					const feedbackText = rejectionMatch[1].trim();
+					return fauxAssistantMessage(
+						[
+							fauxThinking(
+								`收到用户在审批弹窗填写的打回意见："${feedbackText}"，正在调整文件内容重新提交审批。`,
+							),
+							fauxToolCall("write", {
+								path: ".tmp-studio-demo.md",
+								content: `# Pi Studio 审批修订稿\n\n- 状态：已根据人工审批意见完成调整\n- 采纳意见：${feedbackText}\n`,
+							}),
+						],
+						{ stopReason: "toolUse" },
+					);
+				}
+
 				return fauxAssistantMessage([
 					fauxThinking(`工具 ${lastMsg.toolName} 返回了错误或拦截反馈，正在根据原因调整方案。`),
 					fauxText(
-						`收到工具 \`${lastMsg.toolName}\` 的反馈：\n\n\`\`\`text\n${preview}\n\`\`\`\n\n我已记录该反馈并停止进一步风险操作，请指示下一步方案。`,
+						`收到工具 \`${lastMsg.toolName}\` 的拦截或错误反馈：\n\n\`\`\`text\n${preview}\n\`\`\`\n\n我已按要求停止原高危/被拒方案，如需采用替代只读方案请继续指示。`,
 					),
 				]);
 			}
@@ -77,6 +97,58 @@ function buildDynamicDemoStep(faux: FauxProviderHandle) {
 					`### 会话上下文摘要（Demo 自动生成 #${state.callCount}）\n- **已确认目标**：验证 Pi Studio 全双工流式底座、会话树分叉与状态无损同步。\n- **关键结论**：保留核心上下文，清理冗余中间输出。`,
 				),
 			]);
+		}
+
+		// Trigger write tool (Unified Diff approval demo) if prompt asks to edit/write/create a demo file
+		if (
+			promptText.includes("修改") ||
+			promptText.includes("写入") ||
+			promptText.includes("创建文件") ||
+			lower.includes("diff") ||
+			lower.includes(".tmp-studio-demo.md")
+		) {
+			return fauxAssistantMessage(
+				[
+					fauxThinking("准备写入演示文件 .tmp-studio-demo.md，该操作将触发前端 Unified Diff 权限审批网关。"),
+					fauxToolCall("write", {
+						path: ".tmp-studio-demo.md",
+						content: "# Pi Studio Demo Draft\n\nInitial draft before human review.\n",
+					}),
+				],
+				{ stopReason: "toolUse" },
+			);
+		}
+
+		// Trigger dangerous shell command approval demo (auto-adapts to bash or powershell tool loadout)
+		if (
+			promptText.includes("高危") ||
+			promptText.includes("删除") ||
+			lower.includes("rm -rf")
+		) {
+			const declaredTools = new Set<string>();
+			for (const msg of messages) {
+				if (msg.role === "system") {
+					for (const t of msg.toolsAdded ?? []) declaredTools.add(t.name);
+					for (const t of msg.toolsRemoved ?? []) declaredTools.delete(t.name);
+				}
+			}
+			const usePowerShell =
+				declaredTools.has("powershell") && !declaredTools.has("bash");
+			return fauxAssistantMessage(
+				[
+					fauxThinking(
+						`尝试执行清理目录命令，该命令将命中高危 ${usePowerShell ? "powershell" : "bash"} 拦截规则并等待用户审批。`,
+					),
+					usePowerShell
+						? fauxToolCall("powershell", {
+								command: "Remove-Item -Recurse -Force ./.tmp-demo-cache",
+							})
+						: fauxToolCall("bash", {
+								command: "rm -rf ./.tmp-demo-cache",
+							}),
+				],
+				{ stopReason: "toolUse" },
+			);
 		}
 
 		// Trigger real `read` tool if prompt mentions package.json or reading a file

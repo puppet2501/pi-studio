@@ -445,6 +445,7 @@ export class StudioSessionHost {
 				this.approvalBroker.decide(command.requestId, {
 					approved: command.approved,
 					feedback: command.feedback,
+					terminate: command.terminate,
 				});
 				return;
 			}

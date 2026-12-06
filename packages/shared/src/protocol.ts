@@ -52,6 +52,9 @@ export interface ApprovalRequestPayload {
 	summary: string;
 	/** bash 命令文本，或 edit/write 预计算的 Unified Diff */
 	preview: string;
+	previewKind?: "diff" | "command";
+	targetPath?: string;
+	riskReason?: string;
 	createdAt: number;
 }
 
@@ -119,7 +122,14 @@ export type ClientCommand =
 	| { id: string; type: "set_model"; provider: string; modelId: string }
 	| { id: string; type: "set_thinking_level"; level: ThinkingLevel }
 	| { id: string; type: "set_strict_write_protection"; enabled: boolean }
-	| { id: string; type: "approval_decide"; requestId: string; approved: boolean; feedback?: string }
+	| {
+			id: string;
+			type: "approval_decide";
+			requestId: string;
+			approved: boolean;
+			feedback?: string;
+			terminate?: boolean;
+	  }
 	| { id: string; type: "list_sessions" };
 
 export type ServerPacket =
