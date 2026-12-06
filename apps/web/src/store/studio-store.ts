@@ -94,18 +94,22 @@ export interface StudioState {
 	stats: SessionStats;
 	systemPrompt: string;
 	sessionsList: SerializedSessionInfo[];
+	editorPrefill: { text: string; seq: number } | null;
 	lastError: string | null;
 
 	// UI layout toggles
 	leftSidebarOpen: boolean;
+	leftSidebarWide: boolean;
 	rightDrawerOpen: boolean;
 
 	// Actions
 	connect: () => void;
 	disconnect: () => void;
-	sendCommand: (command: ClientCommandPayload) => Promise<void>;
+	sendCommand: (command: ClientCommandPayload, timeoutMs?: number) => Promise<void>;
 	clearError: () => void;
+	consumeEditorPrefill: () => void;
 	toggleLeftSidebar: () => void;
+	toggleLeftSidebarWide: () => void;
 	toggleRightDrawer: () => void;
 	applyPacket: (packet: ServerPacket) => void;
 }
@@ -316,8 +320,10 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 	stats: EMPTY_STATS,
 	systemPrompt: "",
 	sessionsList: [],
+	editorPrefill: null,
 	lastError: null,
 	leftSidebarOpen: true,
+	leftSidebarWide: false,
 	rightDrawerOpen: false,
 
 	connect: () => {
@@ -338,12 +344,12 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 		singletonClient?.disconnect();
 	},
 
-	sendCommand: async (command) => {
+	sendCommand: async (command, timeoutMs) => {
 		if (!singletonClient) {
 			throw new Error("WebSocket 客户端尚未初始化");
 		}
 		try {
-			await singletonClient.send(command);
+			await singletonClient.send(command, timeoutMs);
 		} catch (err) {
 			const message = err instanceof Error ? err.message : String(err);
 			set({ lastError: message });
@@ -353,7 +359,11 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
 	clearError: () => set({ lastError: null }),
 
+	consumeEditorPrefill: () => set({ editorPrefill: null }),
+
 	toggleLeftSidebar: () => set((s) => ({ leftSidebarOpen: !s.leftSidebarOpen })),
+
+	toggleLeftSidebarWide: () => set((s) => ({ leftSidebarWide: !s.leftSidebarWide })),
 
 	toggleRightDrawer: () => set((s) => ({ rightDrawerOpen: !s.rightDrawerOpen })),
 
@@ -405,6 +415,15 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 			}
 			case "sessions_list": {
 				set({ sessionsList: packet.sessions });
+				return;
+			}
+			case "editor_prefill": {
+				set((state) => ({
+					editorPrefill: {
+						text: packet.text,
+						seq: (state.editorPrefill?.seq ?? 0) + 1,
+					},
+				}));
 				return;
 			}
 			case "command_error": {

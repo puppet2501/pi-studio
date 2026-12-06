@@ -130,5 +130,6 @@ export type ServerPacket =
 	| { type: "approval_requested"; sessionId: string; approval: ApprovalRequestPayload }
 	| { type: "approval_resolved"; sessionId: string; requestId: string }
 	| { type: "sessions_list"; sessions: SerializedSessionInfo[] }
+	| { type: "editor_prefill"; text: string }
 	| { type: "command_ack"; id: string; ok: true }
 	| { type: "command_error"; id: string; error: string };

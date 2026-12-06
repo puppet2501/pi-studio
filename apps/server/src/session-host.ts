@@ -267,6 +267,7 @@ export class StudioSessionHost {
 			}
 			case "agent_settled": {
 				this.activeToolExecutions.clear();
+				void this.broadcastSessionsList().catch(() => {});
 				break;
 			}
 		}
@@ -397,6 +398,12 @@ export class StudioSessionHost {
 				});
 				if (!result.cancelled) {
 					this.broadcastSnapshot();
+					if (result.editorText !== undefined && sendToCaller) {
+						sendToCaller({
+							type: "editor_prefill",
+							text: result.editorText,
+						});
+					}
 				}
 				return;
 			}

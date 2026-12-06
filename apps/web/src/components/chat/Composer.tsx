@@ -7,7 +7,7 @@ import {
 	Trash2,
 	X,
 } from "lucide-react";
-import { type KeyboardEvent, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { useStudioStore } from "../../store/studio-store.ts";
 
 export function Composer() {
@@ -18,9 +18,24 @@ export function Composer() {
 	const isStreaming = useStudioStore((s) => s.isStreaming);
 	const isCompacting = useStudioStore((s) => s.isCompacting);
 	const queues = useStudioStore((s) => s.queues);
+	const editorPrefill = useStudioStore((s) => s.editorPrefill);
+	const consumeEditorPrefill = useStudioStore((s) => s.consumeEditorPrefill);
 	const lastError = useStudioStore((s) => s.lastError);
 	const clearError = useStudioStore((s) => s.clearError);
 	const sendCommand = useStudioStore((s) => s.sendCommand);
+
+	useEffect(() => {
+		if (!editorPrefill) return;
+		setText(editorPrefill.text);
+		consumeEditorPrefill();
+		requestAnimationFrame(() => {
+			const el = textareaRef.current;
+			if (!el) return;
+			el.focus();
+			el.style.height = "auto";
+			el.style.height = `${Math.min(el.scrollHeight, 180)}px`;
+		});
+	}, [editorPrefill, consumeEditorPrefill]);
 
 	const isConnected = connectionState === "connected";
 	const totalQueued = queues.steering.length + queues.followUp.length;

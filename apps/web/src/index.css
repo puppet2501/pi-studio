@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "@xyflow/react/dist/style.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -11,4 +12,47 @@
 	.dark * {
 		scrollbar-color: #3f3f46 transparent;
 	}
+}
+
+/* Light & Dark theme refinements for @xyflow/react inside Pi Studio */
+.pi-tree-flow .react-flow__attribution {
+	display: none;
+}
+
+.pi-tree-flow .react-flow__controls {
+	border: 1px solid rgba(212, 212, 216, 0.9);
+	border-radius: 0.625rem;
+	overflow: hidden;
+	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+}
+
+.dark .pi-tree-flow .react-flow__controls {
+	border-color: rgba(63, 63, 70, 0.7);
+	box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+}
+
+.pi-tree-flow .react-flow__controls-button {
+	background: rgba(255, 255, 255, 0.95);
+	border-bottom: 1px solid rgba(228, 228, 231, 0.9);
+	fill: #52525b;
+	color: #52525b;
+}
+
+.pi-tree-flow .react-flow__controls-button:hover {
+	background: #f4f4f5;
+	fill: #18181b;
+	color: #18181b;
+}
+
+.dark .pi-tree-flow .react-flow__controls-button {
+	background: rgba(24, 24, 27, 0.92);
+	border-bottom: 1px solid rgba(63, 63, 70, 0.6);
+	fill: #a1a1aa;
+	color: #a1a1aa;
+}
+
+.dark .pi-tree-flow .react-flow__controls-button:hover {
+	background: rgba(39, 39, 42, 0.98);
+	fill: #f4f4f5;
+	color: #f4f4f5;
 }
