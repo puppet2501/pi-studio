@@ -7,6 +7,7 @@ import {
 	createAgentSessionFromServices,
 	createAgentSessionRuntime,
 	createAgentSessionServices,
+	estimateTokens,
 	getAgentDir,
 	type ModelRuntime,
 	SessionManager,
@@ -325,6 +326,7 @@ export class StudioSessionHost {
 			tree: session.sessionManager.getTree(),
 			leafId: session.sessionManager.getLeafId(),
 			stats: session.getSessionStats(),
+			compactionSettings: session.settingsManager.getCompactionSettings(session.model),
 			systemPrompt: session.systemPrompt,
 		};
 	}
@@ -388,7 +390,7 @@ export class StudioSessionHost {
 				return;
 			}
 			case "compact": {
-				await this.session.compact(command.customInstructions);
+				await this.runManualCompaction(command.customInstructions);
 				this.broadcastSnapshot();
 				return;
 			}
@@ -463,6 +465,55 @@ export class StudioSessionHost {
 				return;
 			}
 		}
+	}
+
+	private async runManualCompaction(customInstructions?: string): Promise<void> {
+		const msgs = this.session.messages;
+		const userTurnCount = msgs.filter((m) => m.role === "user").length;
+		const effectiveCompaction = this.session.settingsManager.getCompactionSettings(
+			this.session.model,
+		);
+		const totalMsgTokens = msgs.reduce((sum, item) => sum + estimateTokens(item), 0);
+
+		// Default keepRecentTokens (20k) skips short multi-turn sessions; when the user
+		// explicitly triggers manual /compact in Web Studio and >=2 user turns exist,
+		// temporarily lower keepRecentTokens to the latest turn's size so earlier turns compact cleanly in one pass.
+		if (userTurnCount >= 2 && totalMsgTokens <= effectiveCompaction.keepRecentTokens) {
+			let lastUserIdx = -1;
+			for (let i = msgs.length - 1; i >= 0; i--) {
+				if (msgs[i].role === "user") {
+					lastUserIdx = i;
+					break;
+				}
+			}
+			const lastTurnTokens =
+				lastUserIdx > 0
+					? Math.max(
+							1,
+							msgs
+								.slice(lastUserIdx)
+								.reduce((sum, item) => sum + estimateTokens(item), 0),
+						)
+					: 1;
+
+			const prevCompaction = this.session.settingsManager.getSettings().compaction;
+			this.session.settingsManager.applyOverrides({
+				compaction: {
+					...prevCompaction,
+					keepRecentTokens: lastTurnTokens,
+				},
+			});
+			try {
+				await this.session.compact(customInstructions);
+				return;
+			} finally {
+				this.session.settingsManager.applyOverrides({
+					compaction: prevCompaction,
+				});
+			}
+		}
+
+		await this.session.compact(customInstructions);
 	}
 
 	async broadcastSessionsList(): Promise<void> {

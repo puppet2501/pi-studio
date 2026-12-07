@@ -3,6 +3,7 @@ import type {
 	AgentMessage,
 	AgentSessionEvent,
 	ApprovalRequestPayload,
+	CompactionConfigSummary,
 	ModelSummary,
 	RuntimeMode,
 	SerializedSessionInfo,
@@ -92,6 +93,13 @@ export interface StudioState {
 	tree: SessionTreeNode[];
 	leafId: string | null;
 	stats: SessionStats;
+	compactionSettings?: CompactionConfigSummary;
+	lastCompactionResult: {
+		reason: "manual" | "threshold" | "overflow";
+		tokensBefore: number;
+		estimatedTokensAfter?: number;
+		timestamp: number;
+	} | null;
 	systemPrompt: string;
 	sessionsList: SerializedSessionInfo[];
 	editorPrefill: { text: string; seq: number } | null;
@@ -101,6 +109,7 @@ export interface StudioState {
 	leftSidebarOpen: boolean;
 	leftSidebarWide: boolean;
 	rightDrawerOpen: boolean;
+	rightDrawerWide: boolean;
 
 	// Actions
 	connect: () => void;
@@ -111,6 +120,7 @@ export interface StudioState {
 	toggleLeftSidebar: () => void;
 	toggleLeftSidebarWide: () => void;
 	toggleRightDrawer: () => void;
+	toggleRightDrawerWide: () => void;
 	applyPacket: (packet: ServerPacket) => void;
 }
 
@@ -126,7 +136,11 @@ function buildActiveToolMap(
 	return map;
 }
 
-function applySnapshotToState(snapshot: StudioSnapshot): Partial<StudioState> {
+function applySnapshotToState(
+	prevSessionId: string,
+	prevLastCompaction: StudioState["lastCompactionResult"],
+	snapshot: StudioSnapshot,
+): Partial<StudioState> {
 	return {
 		hasSnapshot: true,
 		runtimeMode: snapshot.runtimeMode,
@@ -153,6 +167,9 @@ function applySnapshotToState(snapshot: StudioSnapshot): Partial<StudioState> {
 		tree: snapshot.tree,
 		leafId: snapshot.leafId,
 		stats: snapshot.stats,
+		compactionSettings: snapshot.compactionSettings,
+		lastCompactionResult:
+			prevSessionId === snapshot.sessionId ? prevLastCompaction : null,
 		systemPrompt: snapshot.systemPrompt,
 	};
 }
@@ -269,6 +286,16 @@ function reduceSessionEvent(
 		case "compaction_end":
 			return {
 				isCompacting: false,
+				...(event.result
+					? {
+							lastCompactionResult: {
+								reason: event.reason,
+								tokensBefore: event.result.tokensBefore,
+								estimatedTokensAfter: event.result.estimatedTokensAfter,
+								timestamp: Date.now(),
+							},
+						}
+					: {}),
 				...(event.errorMessage ? { lastError: event.errorMessage } : {}),
 			};
 
@@ -318,13 +345,16 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 	tree: [],
 	leafId: null,
 	stats: EMPTY_STATS,
+	compactionSettings: undefined,
+	lastCompactionResult: null,
 	systemPrompt: "",
 	sessionsList: [],
 	editorPrefill: null,
 	lastError: null,
 	leftSidebarOpen: true,
 	leftSidebarWide: false,
-	rightDrawerOpen: false,
+	rightDrawerOpen: true,
+	rightDrawerWide: false,
 
 	connect: () => {
 		if (!singletonClient) {
@@ -367,10 +397,13 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
 	toggleRightDrawer: () => set((s) => ({ rightDrawerOpen: !s.rightDrawerOpen })),
 
+	toggleRightDrawerWide: () => set((s) => ({ rightDrawerWide: !s.rightDrawerWide })),
+
 	applyPacket: (packet) => {
 		switch (packet.type) {
 			case "snapshot": {
-				set(applySnapshotToState(packet.data));
+				const cur = get();
+				set(applySnapshotToState(cur.sessionId, cur.lastCompactionResult, packet.data));
 				return;
 			}
 			case "session_event": {

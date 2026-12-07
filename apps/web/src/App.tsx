@@ -3,7 +3,7 @@ import { ApprovalModal } from "./components/approval/ApprovalModal.tsx";
 import { ChatViewport } from "./components/chat/ChatViewport.tsx";
 import { Composer } from "./components/chat/Composer.tsx";
 import { TopBar } from "./components/chat/TopBar.tsx";
-import { QuickStatsPanel } from "./components/inspector/QuickStatsPanel.tsx";
+import { ContextCacheDrawer } from "./components/inspector/ContextCacheDrawer.tsx";
 import { SessionSidebar } from "./components/sidebar/SessionSidebar.tsx";
 import { useTheme } from "./lib/theme.ts";
 import { useStudioStore } from "./store/studio-store.ts";
@@ -36,7 +36,7 @@ export function App() {
 					<Composer />
 				</main>
 
-				{rightDrawerOpen && <QuickStatsPanel />}
+				{rightDrawerOpen && <ContextCacheDrawer />}
 			</div>
 
 			<ApprovalModal />

@@ -66,6 +66,12 @@ export interface ModelSummary {
 	reasoning?: boolean;
 }
 
+export interface CompactionConfigSummary {
+	enabled: boolean;
+	reserveTokens: number;
+	keepRecentTokens: number;
+}
+
 export interface ActiveToolExecutionSnapshot {
 	toolCallId: string;
 	toolName: string;
@@ -105,6 +111,7 @@ export interface StudioSnapshot {
 	tree: SessionTreeNode[];
 	leafId: string | null;
 	stats: SessionStats;
+	compactionSettings?: CompactionConfigSummary;
 	systemPrompt: string;
 }
 
