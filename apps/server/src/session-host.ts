@@ -8,10 +8,15 @@ import {
 	createAgentSessionRuntime,
 	createAgentSessionServices,
 	estimateTokens,
+	type ExtensionFactory,
 	getAgentDir,
 	type ModelRuntime,
 	SessionManager,
 } from "@earendil-works/pi-coding-agent";
+import {
+	createHarnessExtension,
+	type HarnessExtensionOptions,
+} from "@pi-studio/harness-pack";
 import type {
 	ActiveToolExecutionSnapshot,
 	ClientCommand,
@@ -31,6 +36,8 @@ export interface StudioSessionHostOptions {
 	demoTokensPerSecond?: number;
 	customFaux?: FauxProviderHandle;
 	inMemorySession?: boolean;
+	/** Options for `@pi-studio/harness-pack`, or `false` to disable. Enabled by default. */
+	harness?: HarnessExtensionOptions | false;
 }
 
 export type PacketListener = (packet: ServerPacket) => void;
@@ -117,12 +124,17 @@ export class StudioSessionHost {
 			sessionManager,
 			sessionStartEvent,
 		}) => {
+			const extensionFactories: ExtensionFactory[] = [permissionExtension];
+			if (options.harness !== false) {
+				extensionFactories.push(createHarnessExtension(options.harness));
+			}
+
 			const services = await createAgentSessionServices({
 				cwd: targetCwd,
 				agentDir: targetAgentDir,
 				modelRuntime,
 				resourceLoaderOptions: {
-					extensionFactories: [permissionExtension],
+					extensionFactories,
 				},
 			});
 
