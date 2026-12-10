@@ -22,6 +22,15 @@
    - 实时监控上下文窗口占用率与自动压缩警戒线，支持一键手动压缩历史对话，并直观对比压缩前后的 Token 削减比例。
    - 按轮次展示提示词前缀缓存（Prefix Cache）的命中趋势与累计花费，同时提供系统提示词与可用工具集的增量变更查看器，让底层上下文开销一目了然。
 
+5. **缓存感知的上下文垃圾回收（Cache-Aware Context GC）**
+   - 内置 `@pi-studio/harness-pack` 后端扩展包并默认挂载至 `apps/server` 会话运行时，自动识别已被覆盖的旧文件 `read`、过期长体积命令输出（`bash`/`powershell`/`grep`）以及已闭环的验证报错消息。
+   - 结合客户端本地缓存租约推算（精确识别 Prefill 时间戳与 `cache_warm` 续命）与**两阶段提交协议**（`context` 请求前内存预裁剪 + `turn_end` 持久化 `ContextEditEntry`）：在冷缓存 TTL 过期窗口实现零击穿成本搭便车清理，在热缓存期基于盈亏平衡模型避免盲目裁剪打碎前缀缓存，同时联动 `cache_warming_decision` 阻止高冗余前缀空闲续命。
+   - 支持 `/gc` 查看当前缓存剩余 TTL 与冗余占比、`/gc --force` 手动触发下一轮清理，并通过 `entry_appended` 产出 `harness:gc_audit` 审计事件。
+
+6. **增量编译与单测自愈网关（Auto-Verify Gate）**
+   - 自动追踪本轮工具调用修改的脏文件（`edit`/`write` 及 shell 变更），在模型准备结束回合（`agent_before_settle`）时，针对受影响目录增量执行 `tsc --noEmit` 与关联单测（自动识别 `vitest` / `node --test`），并支持自定义检查命令与超时/中断进程树清理。
+   - 校验失败时自动剥离 ANSI 与 `node_modules` 噪音堆栈、按 Token 预算截断核心诊断并注入上下文驱动模型自愈（内置 `maxAttempts` 熔断器防止死循环）；校验通过后写入 `harness:verify_state` 审计条目，并自动将历史 `harness:verify_failure` 报错消息标记为可被 Context GC 回收。
+
 ---
 
 ## 目录结构
@@ -29,28 +38,70 @@
 ```text
 pi-studio/
 ├── packages/
-│   └── shared/                 # @pi-studio/shared：前后端零编译延迟共享 TypeScript 协议类型
-│       └── src/protocol.ts
-├── apps/
-│   ├── server/                 # @pi-studio/server：Hono + ws 会话宿主与权限拦截网关
-│   │   ├── src/
-│   │   │   ├── model-runtime-factory.ts  # 真实模型自动探测与多剧本 fauxProvider 回退
-│   │   │   ├── permission-gate.ts        # 高危命令分类、Unified Diff 预计算与 ApprovalBroker
-│   │   │   ├── session-host.ts           # AgentSessionRuntime 生命周期管理与快照广播
-│   │   │   ├── server.ts                 # 可嵌入测试的 HTTP + WS 服务工厂
-│   │   │   └── index.ts                  # CLI 启动入口与优雅退出
-│   │   └── test/                         # M1~M4 后端与全双工 WebSocket 集成测试套件
-│   └── web/                    # @pi-studio/web：React 19 三栏式可视化工作台（支持亮/暗/系统主题）
-│       └── src/
-│           ├── lib/                      # WebSocket 客户端与主题状态同步
-│           ├── store/                    # Zustand 快照替换与增量事件 Reducer
-│           └── components/
-│               ├── chat/                 # TopBar / ChatViewport / AssistantTurnCard / ToolCallCard / Composer
-│               ├── tree/                 # tree-layout 投影算法与 SessionTreeFlow 画布
-│               ├── approval/             # ApprovalModal 红绿 Diff 与高危命令审批弹窗
-│               └── inspector/            # ContextCacheDrawer 水位/缓存堆叠图/System 增量查看器
-└── scripts/                    # 底层 SDK 最小烟雾验证参考脚本 (smoke-minimal.ts / smoke-runtime.ts)
+│   ├── shared/                 # @pi-studio/shared：前后端零编译延迟共享 TypeScript 协议类型
+│   │   └── src/protocol.ts
+│   └── harness-pack/           # @pi-studio/harness-pack：纯后端扩展包（可嵌入 server 也可 pi -e 独立加载）
+│       ├── src/
+│       │   ├── index.ts        # ExtensionFactory 入口（导出 default 与 createHarnessExtension）
+│       │   ├── config.ts       # .pi/harness.json 加载、TypeBox Schema 校验与默认值合并
+│       │   ├── types.ts        # CUSTOM_TYPES、GcAuditData / VerifyStateData 等共享契约
+│       │   ├── gc/             # cache-clock / analyzer / economics / 两阶段提交 controller
+│       │   └── verify/         # dirty-tracker / 增量 runner / 降噪 parser / agent_before_settle controller
+│       └── test/               # cache-clock、gc-two-phase、verify-parser 与 faux 端到端闭环单测
+└── apps/
+    ├── server/                 # @pi-studio/server：Hono + ws 会话宿主、权限拦截与 Harness 运行时
+    │   ├── src/
+    │   │   ├── model-runtime-factory.ts  # 真实模型自动探测与多剧本 fauxProvider 回退
+    │   │   ├── permission-gate.ts        # 高危命令分类、Unified Diff 预计算与 ApprovalBroker
+    │   │   ├── session-host.ts           # AgentSessionRuntime 生命周期、扩展挂载与快照/事件广播
+    │   │   ├── server.ts                 # 可嵌入测试的 HTTP + WS 服务工厂
+    │   │   └── index.ts                  # CLI 启动入口与优雅退出
+    │   └── test/                         # M1~M5 后端与全双工 WebSocket 集成测试（含审计事件透传验证）
+    └── web/                    # @pi-studio/web：React 19 三栏式可视化工作台（支持亮/暗/系统主题）
+        └── src/
+            ├── lib/                      # WebSocket 客户端与主题状态同步
+            ├── store/                    # Zustand 快照替换与增量事件 Reducer
+            └── components/
+                ├── chat/                 # TopBar / ChatViewport / AssistantTurnCard / ToolCallCard / Composer
+                ├── tree/                 # tree-layout 投影算法与 SessionTreeFlow 画布
+                ├── approval/             # ApprovalModal 红绿 Diff 与高危命令审批弹窗
+                └── inspector/            # ContextCacheDrawer 水位/缓存堆叠图/System 增量查看器
 ```
+
+---
+
+## 扩展包配置与独立运行（`@pi-studio/harness-pack`）
+
+- **项目级配置文件**：在目标工作区根目录创建 `.pi/harness.json` 即可覆盖默认阈值或追加自定义检查命令（配置无效时会自动回退默认值）：
+  ```json
+  {
+    "gc": {
+      "enabled": true,
+      "keepRecentTurns": 2,
+      "minColdReclaimTokens": 150,
+      "minHotReclaimTokens": 4000
+    },
+    "verify": {
+      "enabled": true,
+      "maxAttempts": 3,
+      "timeoutMs": 30000,
+      "enableTypecheck": true,
+      "enableRelatedTests": true,
+      "customChecks": [
+        {
+          "name": "lint",
+          "command": "pnpm",
+          "args": ["lint"],
+          "filePatterns": [".ts", ".tsx"]
+        }
+      ]
+    }
+  }
+  ```
+- **独立 CLI 挂载**：除内置于 `pi-studio` 后端运行时外（可在 `StudioSessionHostOptions` 中通过 `harness: false` 禁用或传入覆盖项），也支持直接在 Pi CLI 中单独加载：
+  ```powershell
+  pi -e ./packages/harness-pack
+  ```
 
 ---
 
@@ -86,6 +137,9 @@ pnpm check
 
 # 运行全部单元与 WebSocket 端到端集成测试（自动使用隔离目录与 fauxProvider，零真实额度消耗）
 pnpm test
+
+# 仅运行 @pi-studio/harness-pack 单测与闭环集成测试
+pnpm --filter @pi-studio/harness-pack test
 
 # 构建服务端与前端生产产物
 pnpm build
