@@ -1,5 +1,5 @@
 import type { Api, JsonObject, Model } from "@earendil-works/pi-ai";
-import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { convertToLlm, SessionManager } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_HARNESS_GC_CONFIG } from "../src/config.ts";
 import { analyzeSessionContext } from "../src/gc/analyzer.ts";
@@ -92,7 +92,15 @@ describe("gc analyzer and economics", () => {
 		};
 		const verifyFailId = sm.appendCustomMessageEntry(
 			CUSTOM_TYPES.VERIFY_FAILURE_MSG,
-			"Auto-Verify failed: TS2322 on src/app.ts:1:1",
+			[
+				"[Auto-Verify Gate] Incremental verification failed (attempt 1/3).",
+				"Modified files: src/app.ts",
+				"Fix the errors below before finishing your response:",
+				"",
+				"### Check: tsc (exit 2)",
+				"- src/app.ts:1:1 - TS2322: Type 'string' is not assignable to type 'number'.",
+				"- src/app.ts:12:5 - TS2345: Argument of type 'unknown' is not assignable to parameter of type 'Config'.",
+			].join("\n"),
 			true,
 			verifyFailDetails,
 		);
@@ -140,9 +148,30 @@ describe("gc analyzer and economics", () => {
 		const byId = new Map(analysis.candidates.map((c) => [c.targetId, c]));
 		expect(byId.get(read1Id)?.kind).toBe("superseded_read");
 		expect(byId.get(bash1Id)?.kind).toBe("stale_command");
-		expect(byId.get(verifyFailId)?.kind).toBe("resolved_verify_failure");
-		expect(byId.get(verifyFailId)?.replacement).toBeNull();
+		const verifyCandidate = byId.get(verifyFailId);
+		expect(verifyCandidate?.kind).toBe("resolved_verify_failure");
+		expect(verifyCandidate?.replacement).toEqual({
+			content: "[GC: resolved verify failure (tsc) omitted; verified passing in later turn]",
+		});
 		expect(analysis.reclaimableTokens).toBeGreaterThan(500);
+
+		// Commit the tombstone edit and verify:
+		// 1) strict role alternation is preserved (no consecutive assistant messages)
+		// 2) re-running analysis is idempotent (already-stubbed entry is skipped)
+		sm.appendContextEdit(verifyFailId, verifyCandidate!.replacement);
+		const llmMessages = convertToLlm(sm.buildSessionProjection().messages);
+		for (let i = 1; i < llmMessages.length; i++) {
+			expect(
+				llmMessages[i - 1].role === "assistant" && llmMessages[i].role === "assistant",
+			).toBe(false);
+		}
+		const secondPass = analyzeSessionContext({
+			projection: sm.buildSessionProjection(),
+			branch: sm.getBranch(),
+			cwd,
+			config: DEFAULT_HARNESS_GC_CONFIG,
+		});
+		expect(secondPass.candidates.some((c) => c.targetId === verifyFailId)).toBe(false);
 	});
 
 	it("approves cold piggyback unconditionally above threshold, and enforces hot break-even formula", () => {

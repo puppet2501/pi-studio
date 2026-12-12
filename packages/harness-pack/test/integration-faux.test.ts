@@ -236,30 +236,38 @@ describe("Auto-Verify Gate + Context GC integration (faux provider)", () => {
 			);
 			expect(verifyFailEntry).toBeDefined();
 
-			// Advance clock 6 minutes past TTL -> send next task -> verify resolved failure msg is omitted!
+			// Advance clock 6 minutes past TTL -> send next task -> verify resolved failure msg is replaced with tombstone stub!
 			currentTime += 6 * 60_000;
 			await session.prompt("Now let's work on the next module");
 
-			// Phase 1 assertion: Turn 3 payload (index 4) MUST NOT contain the resolved TS2322 failure message
+			// Phase 1 assertion: Turn 3 payload (index 4) MUST replace verbose TS2322 failure with compact tombstone stub
 			const turn3Payload = observedPayloads[4];
-			const turn3ContainsFailure = turn3Payload.some(
-				(m) =>
-					m.role === "user" &&
-					(typeof m.content === "string"
-						? m.content.includes("Auto-Verify Gate")
-						: contentText(m.content).includes("Auto-Verify Gate")),
-			);
-			expect(turn3ContainsFailure).toBe(false);
+			const turn3UserTexts = turn3Payload
+				.filter((m) => m.role === "user")
+				.map((m) => (typeof m.content === "string" ? m.content : contentText(m.content)));
+			expect(turn3UserTexts.some((t) => t.includes("TS2322"))).toBe(false);
+			expect(turn3UserTexts.some((t) => t.includes("[GC: resolved verify failure"))).toBe(true);
 
-			// Phase 2 assertion: branch has context_edit(targetId=verifyFailEntry.id, replacement=null) + gc_audit
+			// Protocol invariant: preserving the user-role tombstone avoids consecutive assistant messages
+			const nonSystemTurn3 = turn3Payload.filter((m) => m.role !== "system");
+			for (let i = 1; i < nonSystemTurn3.length; i++) {
+				expect(
+					nonSystemTurn3[i - 1].role === "assistant" &&
+						nonSystemTurn3[i].role === "assistant",
+				).toBe(false);
+			}
+
+			// Phase 2 assertion: branch has context_edit(targetId=verifyFailEntry.id, replacement={ content: "[GC: ...]" }) + gc_audit
 			const branchAfterT3 = session.sessionManager.getBranch();
-			const omitEdit = branchAfterT3.find(
+			const stubEdit = branchAfterT3.find(
 				(e) =>
 					e.type === "context_edit" &&
 					e.targetId === verifyFailEntry?.id &&
-					e.replacement === null,
+					e.replacement !== null &&
+					typeof e.replacement.content === "string" &&
+					e.replacement.content.startsWith("[GC: resolved verify failure"),
 			);
-			expect(omitEdit).toBeDefined();
+			expect(stubEdit).toBeDefined();
 
 			const gcAudit = branchAfterT3.find(
 				(e) => e.type === "custom" && e.customType === CUSTOM_TYPES.GC_AUDIT,

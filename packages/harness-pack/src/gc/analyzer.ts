@@ -107,9 +107,20 @@ function extractNumberArg(args: Record<string, unknown>, key: string): number | 
 	return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
-function isAlreadyGcStub(message: ToolResultMessage): boolean {
-	const text = contentText(message.content).trimStart();
-	return text.startsWith(GC_STUB_PREFIX);
+function extractMessageText(message: AgentMessage): string {
+	if (message.role === "custom") {
+		return typeof message.content === "string"
+			? message.content
+			: contentText(message.content);
+	}
+	if (message.role === "toolResult") {
+		return contentText(message.content);
+	}
+	return "";
+}
+
+function isAlreadyGcStub(message: AgentMessage): boolean {
+	return extractMessageText(message).trimStart().startsWith(GC_STUB_PREFIX);
 }
 
 function foldStaleCommandOutput(
@@ -236,27 +247,46 @@ export function analyzeSessionContext(input: AnalyzeSessionContextInput): GcAnal
 		const turnIndex = turnByEntryIndex[i];
 
 		// 3. Resolved Auto-Verify failure custom messages
+		// Replace with a compact tombstone stub instead of `replacement: null` so the `user` role
+		// slot is preserved (preventing consecutive `assistant` turns on strict-alternation APIs
+		// such as Gemini/Bedrock or Extended Thinking block-ordering failures, while maintaining
+		// causal coherence for the subsequent self-healing edit).
 		if (
 			source.type === "custom_message" &&
 			source.customType === CUSTOM_TYPES.VERIFY_FAILURE_MSG &&
 			latestPassedVerifyIdx >= 0
 		) {
 			const branchIdx = branchIndexById.get(source.id) ?? -1;
-			if (branchIdx >= 0 && branchIdx < latestPassedVerifyIdx) {
+			const projectedMsg = projected.messages[0];
+			if (
+				branchIdx >= 0 &&
+				branchIdx < latestPassedVerifyIdx &&
+				projectedMsg &&
+				!isAlreadyGcStub(projectedMsg)
+			) {
 				const customEntry = source as CustomMessageEntry<VerifyFailureDetails>;
 				const originalTokens = entryTokenTotals[i];
-				if (originalTokens > 0) {
+				const checksLabel =
+					customEntry.details?.failedChecks &&
+					customEntry.details.failedChecks.length > 0
+						? ` (${customEntry.details.failedChecks.map((c) => c.name).join(", ")})`
+						: "";
+				const stubText = `[GC: resolved verify failure${checksLabel} omitted; verified passing in later turn]`;
+				const replacementTokens = estimateTextTokens(stubText);
+				const reclaimedTokens = Math.max(0, originalTokens - replacementTokens);
+
+				if (reclaimedTokens > 0) {
 					candidateMap.set(source.id, {
 						targetId: source.id,
 						kind: "resolved_verify_failure",
 						entryIndex: i,
-						replacement: null,
+						replacement: { content: stubText },
 						originalTokens,
-						replacementTokens: 0,
-						reclaimedTokens: originalTokens,
+						replacementTokens,
+						reclaimedTokens,
 						verifyId: customEntry.details?.verifyId,
 						customType: customEntry.customType,
-						reason: "Resolved verify failure message after passing verification",
+						reason: "Resolved verify failure message replaced with tombstone stub after passing verification",
 					});
 				}
 			}
