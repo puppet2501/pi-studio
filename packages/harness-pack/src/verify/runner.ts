@@ -11,6 +11,11 @@ import {
 	parseCheckDiagnostics,
 	type VerifyCheckKind,
 } from "./parser.ts";
+import {
+	buildTscTypecheckArgs,
+	type ResolvedTsconfig,
+	resolveTsconfigsForFile,
+} from "./tsconfig-resolver.ts";
 
 export interface PlannedVerifyCheck {
 	name: string;
@@ -203,31 +208,48 @@ export function planIncrementalChecks(
 	const checks: PlannedVerifyCheck[] = [];
 	if (dirtyFiles.length === 0) return checks;
 
-	// 1. TypeScript incremental typecheck per affected tsconfig.json
+	// 1. TypeScript incremental typecheck per affected tsconfig (supports tsconfig.*.json & solution-style references)
 	if (config.enableTypecheck) {
-		const tsconfigPaths = new Set<string>();
+		const resolvedConfigs = new Map<string, ResolvedTsconfig>();
 		for (const dirty of dirtyFiles) {
 			const abs = isAbsolute(dirty) ? resolve(dirty) : resolve(cwd, dirty);
 			if (!TS_EXTENSIONS.has(extname(abs).toLowerCase())) continue;
-			const tsconfig = findNearestFileUpward(dirname(abs), cwd, "tsconfig.json");
-			if (tsconfig) {
-				tsconfigPaths.add(tsconfig);
+			const matched = resolveTsconfigsForFile(abs, cwd);
+			for (const cfg of matched) {
+				const key =
+					process.platform === "win32"
+						? cfg.configPath.toLowerCase()
+						: cfg.configPath;
+				if (!resolvedConfigs.has(key)) {
+					resolvedConfigs.set(key, cfg);
+				}
 			}
 		}
 
-		for (const tsconfigPath of Array.from(tsconfigPaths).sort()) {
-			const pkgDir = dirname(tsconfigPath);
+		const sortedConfigs = Array.from(resolvedConfigs.values()).sort((a, b) =>
+			a.configPath.localeCompare(b.configPath),
+		);
+
+		for (const tsconfig of sortedConfigs) {
+			const tsconfigPath = tsconfig.configPath;
+			const pkgDir = tsconfig.configDir;
 			const tscBin = findNodeModuleBin(
 				[pkgDir, cwd, import.meta.dirname],
 				join("typescript", "bin", "tsc"),
 			);
-			const labelPath = relative(cwd, pkgDir).replace(/\\/g, "/") || ".";
+			const isDefaultName =
+				basename(tsconfigPath).toLowerCase() === "tsconfig.json";
+			const labelPath = isDefaultName
+				? relative(cwd, pkgDir).replace(/\\/g, "/") || "."
+				: relative(cwd, tsconfigPath).replace(/\\/g, "/") || basename(tsconfigPath);
+			const tscArgs = buildTscTypecheckArgs(tsconfig);
+
 			if (tscBin) {
 				checks.push({
 					name: `tsc (${labelPath})`,
 					kind: "tsc",
 					command: process.execPath,
-					args: [tscBin, "--noEmit", "--pretty", "false", "-p", tsconfigPath],
+					args: [tscBin, ...tscArgs],
 					cwd: pkgDir,
 					timeoutMs: config.timeoutMs,
 				});
@@ -236,7 +258,7 @@ export function planIncrementalChecks(
 					name: `tsc (${labelPath})`,
 					kind: "tsc",
 					command: "tsc",
-					args: ["--noEmit", "--pretty", "false", "-p", tsconfigPath],
+					args: tscArgs,
 					cwd: pkgDir,
 					timeoutMs: config.timeoutMs,
 					useShell: process.platform === "win32",
@@ -485,6 +507,7 @@ export async function runIncrementalVerification(
 				execResult.output,
 				check.kind,
 				input.cwd,
+				check.cwd,
 			);
 			failedChecks.push({
 				name: check.name,

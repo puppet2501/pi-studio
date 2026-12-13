@@ -26,14 +26,20 @@ export function stripAnsi(input: string): string {
 	return input.replace(ANSI_PATTERN, "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
 }
 
-function normalizeDisplayPath(rawPath: string, cwd: string): string {
+function normalizeDisplayPath(
+	rawPath: string,
+	displayCwd: string,
+	resolveBaseCwd: string = displayCwd,
+): string {
 	const cleaned = rawPath.trim().replace(/^file:\/+/, (match) =>
 		process.platform === "win32" && /^file:\/\/\/[A-Za-z]:/.test(rawPath)
 			? ""
 			: match.replace("file://", ""),
 	);
-	const resolvedPath = isAbsolute(cleaned) ? resolve(cleaned) : resolve(cwd, cleaned);
-	const rel = relative(cwd, resolvedPath);
+	const resolvedPath = isAbsolute(cleaned)
+		? resolve(cleaned)
+		: resolve(resolveBaseCwd, cleaned);
+	const rel = relative(displayCwd, resolvedPath);
 	if (rel && !rel.startsWith("..") && !isAbsolute(rel)) {
 		return rel.replace(/\\/g, "/");
 	}
@@ -57,7 +63,11 @@ function isNoiseLine(trimmed: string): boolean {
 const TSC_PAREN_RE = /^(.+?)\((\d+),(\d+)\):\s+(?:error|warning)\s+(TS\d+):\s+(.+)$/;
 const TSC_COLON_RE = /^(.+?):(\d+):(\d+)\s+-\s+(?:error|warning)\s+(TS\d+):\s+(.+)$/;
 
-export function parseTscOutput(rawOutput: string, cwd: string): ParsedDiagnostic[] {
+export function parseTscOutput(
+	rawOutput: string,
+	cwd: string,
+	resolveBaseCwd: string = cwd,
+): ParsedDiagnostic[] {
 	const clean = stripAnsi(rawOutput);
 	const lines = clean.split("\n");
 	const diagnostics: ParsedDiagnostic[] = [];
@@ -68,7 +78,7 @@ export function parseTscOutput(rawOutput: string, cwd: string): ParsedDiagnostic
 		if (!match) continue;
 
 		const [, rawFile, rawLine, rawCol, code, firstMessage] = match;
-		const file = normalizeDisplayPath(rawFile, cwd);
+		const file = normalizeDisplayPath(rawFile, cwd, resolveBaseCwd);
 		const lineNum = Number.parseInt(rawLine, 10);
 		const colNum = Number.parseInt(rawCol, 10);
 
@@ -226,9 +236,10 @@ export function parseCheckDiagnostics(
 	rawOutput: string,
 	kind: VerifyCheckKind,
 	cwd: string,
+	resolveBaseCwd: string = cwd,
 ): ParsedDiagnostic[] {
 	if (kind === "tsc") {
-		const tscDiags = parseTscOutput(rawOutput, cwd);
+		const tscDiags = parseTscOutput(rawOutput, cwd, resolveBaseCwd);
 		if (tscDiags.length > 0) return tscDiags;
 		return parseTestOrCommandOutput(rawOutput, "custom", cwd);
 	}

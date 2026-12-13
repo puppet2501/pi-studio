@@ -71,6 +71,17 @@ export {
 	runIncrementalVerification,
 	type VerifyRunResult,
 } from "./verify/runner.ts";
+export {
+	buildTscTypecheckArgs,
+	doesConfigIncludeFile,
+	loadResolvedTsconfig,
+	type PatternWithBase,
+	parseJsoncObject,
+	type ResolvedTsconfig,
+	resolveTsconfigsForFile,
+	stripJsonCommentsAndTrailingCommas,
+	type TsconfigCompilerOptionsSubset,
+} from "./verify/tsconfig-resolver.ts";
 
 export function createHarnessExtension(
 	options: HarnessExtensionOptions = {},
